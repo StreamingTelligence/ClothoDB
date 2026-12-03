@@ -567,7 +567,7 @@
       await loadWorkspaces();
       await loadLibrary();
       var id=new URLSearchParams(location.hash.slice(1)).get("session");
-      if(id && state.sessions.some(function(s){return s.id===id;})) await openSession(id);
+      if(id) await openSession(id);
       else setView(null);
     }catch(error){toast(error.message,true);}
     setInterval(async function(){
