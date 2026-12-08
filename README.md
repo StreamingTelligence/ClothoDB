@@ -1,18 +1,32 @@
-# ClothoDB
+<h1 align="center"><img src="docs/assets/clothodb-logo.png" width="56" height="56" align="middle" alt=""> ClothoDB</h1>
 
-[StreamingTelligence Lab](https://streamingtelligence.com) · **English** / [简体中文](README.zh-CN.md) · [![CI](https://github.com/StreamingTelligence/ClothoDB/actions/workflows/ci.yml/badge.svg)](https://github.com/StreamingTelligence/ClothoDB/actions/workflows/ci.yml)
+<p align="center"><strong>A video database you can search while the footage is still coming in.</strong></p>
+<p align="center"><strong>English</strong> · <a href="README.zh-CN.md">简体中文</a> · <a href="https://streamingtelligence.com/products/clothodb">Product page</a> · <a href="https://github.com/StreamingTelligence/ClothoDB/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/StreamingTelligence/ClothoDB/actions/workflows/ci.yml/badge.svg" align="middle"></a></p>
 
-![Clotho spinning a blue thread that unfolds into a strip of film](docs/assets/clotho-cover.jpg)
+<p align="center"><img src="docs/assets/clotho-cover.jpg" width="900" alt="Clotho spins a blue thread that becomes a strip of film."></p>
 
-**A video database for footage that keeps arriving.** Start a Session with a recording, append the next clip or connect a live feed. Each piece takes its place on one timeline. Search a note or ask about a scene, then use the returned time range and source media to review what happened.
+Start a **Session** with a recording. Append another clip or connect a live feed, and each segment gets a time range on the same timeline. Search a note or ask about a scene, then jump from the result to the original footage.
 
-The name comes from [Clotho](https://www.getty.edu/cona/CONAIconographyRecord.aspx?iconid=901002186), who spins the thread of life in Greek mythology. Here the thread is the Session. It stays open until you seal it. The 0.3.0 API uses the name `clothoSDB`, and the Python package is `clothosdb`.
+[Demo](#demo) · [Quick start](#run-locally) · [Five-second example](#try-a-five-second-session) · [Developer guides](#developer-guide)
 
-[Watch the product demo (1:51)](https://streamingtelligence.com/products/clothodb#clothodb-demo) · [Run locally](#run-locally) · [Try a five-second Session](#try-a-five-second-session) · [HTTP guide](docs/http.md) · [Connect an MCP editor](docs/mcp.md)
+## Demo
+
+[![Play the ClothoDB product film on the website](https://streamingtelligence.com/assets/videos/clothodb/v1/poster.jpg)](https://streamingtelligence.com/products/clothodb#clothodb-demo)
+
+[▶ Watch the film · 1:51](https://streamingtelligence.com/products/clothodb#clothodb-demo) — Follow a downhill rider’s helmet camera, then see how a highlight on the timeline leads back to the landing.
+
+## What you can do
+
+| Task | In ClothoDB |
+| --- | --- |
+| Record a live feed | Connect RTSP, RTMP, HLS or HTTP. FFmpeg writes roughly ten seconds at a time, so you can review earlier clips while capture continues. |
+| Find a moment across recordings | Search scene descriptions and timestamped human notes across the library, or narrow the search to a Workspace or Session. Notes are searchable as soon as you save them. |
+| Check a visual answer | Ask about one Session. Select a cited interval in the answer or on the timeline to play the same source clip. |
+| Work from an AI editor | Use MCP to read the timeline, retrieve media links, append a local file or control live capture over stdio or local Streamable HTTP. |
 
 ## Run locally
 
-Use Python 3.11 or newer and put `ffmpeg` and `ffprobe` on your PATH. The following commands start a single-user server on your machine.
+Install **Python 3.11+** and put **ffmpeg** and **ffprobe** on your PATH. Capture, playback and note search work without a model key.
 
 ```sh
 git clone https://github.com/StreamingTelligence/ClothoDB.git
@@ -22,41 +36,40 @@ python3 -m venv .venv
 .venv/bin/uvicorn clothosdb.api:app --host 127.0.0.1 --port 8765
 ```
 
-Open the [web workspace](http://127.0.0.1:8765/). Drop a video into the library to create a Session, then drop another into its detail view to extend it. The sidebar groups Sessions by Workspace. Interactive [API docs](http://127.0.0.1:8765/docs) run on the same server.
+Open the [local workspace](http://127.0.0.1:8765/). Drop a video into the library to start a Session, then drop a second one into its detail view to extend it. The same server provides [interactive API docs](http://127.0.0.1:8765/docs).
 
-## Try a five-second Session
+### Try a five-second Session
 
-In a second terminal, run the example from the repository root. It generates its own footage with FFmpeg and works without a model key.
+Keep the server running. From the repository root, open a second terminal and run the [example](examples/first_session.py). It generates its own footage.
 
 ```sh
 .venv/bin/python examples/first_session.py
 ```
 
-The script writes two seconds of test footage followed by three seconds of color bars. It attaches a human note to the second clip and searches for `SMPTE`. The result covers **2–5 seconds on the Session timeline** and links to the original `bars.mp4` chunk. Open the printed Session link to see both clips and the note. Each run creates a new Session. [Read the example](examples/first_session.py)
+The script appends two seconds of test footage followed by three seconds of color bars, adds a note to the second clip, and searches for `SMPTE`. **The match is 00:02–00:05 on the Session timeline.** Open the printed Session link and select the note to play `bars.mp4` from its first frame.
 
-![Local workspace showing the five-second Session, original media, timeline and timestamped annotation](docs/assets/session-workspace.png)
+![Workspace showing the original color bars, both timeline segments and the note at 00:02–00:05](docs/assets/session-workspace.png)
 
-## Work with a growing timeline
+## How a Session works
 
-| Task | How it works |
-| --- | --- |
-| Capture a live source | Connect RTSP, RTMP, HLS or an HTTP video URL. FFmpeg commits roughly ten seconds of video at a time. Stop capture to append a file or seal the Session. Reconnect the source after a server restart. |
-| Follow indexing progress | `media_committed_until_ms` tracks stored media. `searchable_until_ms` tracks consecutive completed analysis windows from the start. A human annotation is searchable as soon as it is saved. |
-| Find a moment | Text search spans scene descriptions and human annotations across Sessions, with optional Workspace and Session filters. Questions target one Session and return candidate intervals and playable source links. |
-| Use an AI editor | The MCP bridge reads the same timeline, retrieves media links, appends local files and controls live capture over stdio or local Streamable HTTP. |
+- **Append and seal.** A Workspace groups related Sessions. Each Session stays open for new clips until you seal it. Stop live capture before appending a file or sealing the Session. Reconnect the live source after a server restart.
+- **Store and index.** SQLite holds metadata and notes. Media files stay on the host. `media_committed_until_ms` marks the end of saved footage. `searchable_until_ms` marks how far indexing has advanced continuously from the start.
+- **Analyze with a model.** For automatic scene descriptions and visual questions, open model settings in the workspace toolbar and choose Kairos v2 or an image-capable Qwen model. By default, the worker sends one frame per second in windows of up to 30 seconds per clip. Jobs waiting for a key show `blocked` and can be retried after configuration.
 
-For automatic scene descriptions and visual questions, open **模型设置** (the settings button in the top bar) and choose StreamingTelligence `kairos-v2` or an image-capable Qwen model. Sampled frames go to the selected provider. By default a worker takes one frame per second in windows of up to 30 seconds within each chunk. Use the returned intervals to review the original footage when precise timing matters. With no key, analysis jobs show `blocked`. After adding a key, retry them from the Session page.
+The name comes from [Clotho](https://www.getty.edu/cona/CONAIconographyRecord.aspx?iconid=901002186), who spins the thread of life in Greek mythology. In ClothoDB the thread is the Session timeline.
 
 ## Developer guide
 
-| Read | Covers |
+| Guide | What you’ll find |
 | --- | --- |
-| [HTTP and model settings](docs/http.md) | Append preconditions, idempotency, live capture, search, questions and provider configuration |
-| [Architecture](docs/architecture.md) | API, workers, scene cache, model adapters and current limits |
-| [Storage and time](docs/storage-format.md) | Source-time intervals, SQLite records, media files and backups |
-| [MCP integration](docs/mcp.md) | Editor configuration, tools and the Session resource |
+| [HTTP API and model settings](docs/http.md) | Append offsets, idempotency, live ingest, search, questions and provider configuration |
+| [MCP integration](docs/mcp.md) | Editor setup, tools and Session resources |
+| [Architecture](docs/architecture.md) | Workers, scene caching and model adapters |
+| [Storage and time](docs/storage-format.md) | Source intervals, local files and backups |
 
-This release uses SQLite and local files on one machine. Workspaces group media on that server and share model settings. The server has no account authentication. To run the repository tests, install the test dependencies and run pytest.
+The 0.3.0 API uses the name `clothoSDB`. The Python package is `clothosdb`. This release is a single-user local service. Workspaces share model settings and the server has no account authentication.
+
+To run the tests, install the test dependencies in the same environment:
 
 ```sh
 .venv/bin/python -m pip install -e '.[test]'
@@ -65,4 +78,15 @@ This release uses SQLite and local files on one machine. Workspaces group media 
 
 ## License
 
-The source code is available under the [Apache License 2.0](LICENSE). Access to hosted models and services is separate. Use of the StreamingTelligence name and mark as trademarks requires separate permission.
+ClothoDB is a [StreamingTelligence Lab](https://streamingtelligence.com) project licensed under [Apache 2.0](LICENSE). Hosted model access and use of the StreamingTelligence trademarks require separate permission.
+
+## Star history
+
+<p align="center">
+  <a href="https://www.star-history.com/#StreamingTelligence/ClothoDB&amp;Date">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/svg?repos=StreamingTelligence/ClothoDB&amp;type=Date&amp;theme=dark">
+      <img alt="ClothoDB GitHub stars over time" src="https://api.star-history.com/svg?repos=StreamingTelligence/ClothoDB&amp;type=Date">
+    </picture>
+  </a>
+</p>
