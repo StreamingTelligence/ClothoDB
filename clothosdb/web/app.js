@@ -97,44 +97,52 @@
   }
   function renderSidebar(){
     var node = $("sidebarSessions");
-    if(!state.sessions.length){ node.innerHTML = '<div class="sidebar-empty">暂无 Session</div>'; return; }
-    node.innerHTML = state.sessions.map(function(session){
+    if(!state.sessions.length){ updateMarkup(node, '<div class="sidebar-empty">暂无 Session</div>'); return; }
+    updateMarkup(node, state.sessions.map(function(session){
       var status = sessionStatus(session);
       return '<button class="sidebar-session'+(session.id===state.selectedId?' selected':'')+'" data-id="'+esc(session.id)+'" type="button"><span class="session-glyph">▣</span><span class="copy"><strong>'+esc(session.title)+'</strong><small>'+esc(status.text)+' · '+stamp(session.media_committed_until_ms)+'</small></span></button>';
-    }).join("");
+    }).join(""));
   }
   function renderLibrary(){
     var filter = $("librarySearch").value.trim().toLowerCase();
     var sessions = state.sessions.filter(function(s){ return s.title.toLowerCase().includes(filter); });
     $("sessionCount").textContent = state.sessions.length;
-    $("sessionGrid").innerHTML = sessions.length ? sessions.map(function(session){
+    updateMarkup($("sessionGrid"), sessions.length ? sessions.map(function(session){
       var status = sessionStatus(session), thumb = session.cover_chunk_id ?
         '<img loading="lazy" alt="" src="/v1/chunks/'+encodeURIComponent(session.cover_chunk_id)+'/thumbnail?at_ms=0">' : '';
       return '<button type="button" class="session-card" data-id="'+esc(session.id)+'"><div class="card-visual'+(thumb?'':' no-image')+'">'+thumb+'<span class="card-badge '+status.kind+'">'+esc(status.text)+'</span></div><div class="card-content"><div class="card-title">'+esc(session.title)+'</div><div class="card-meta"><span>'+esc(date(session.created_at))+'</span><span>·</span><span>'+stamp(session.media_committed_until_ms)+'</span></div><div class="card-footer"><span>'+Number(session.chunk_count||0)+' 个媒体片段</span><strong>'+Math.round(session.media_committed_until_ms ? session.searchable_until_ms / session.media_committed_until_ms * 100 : 0)+'% 已索引</strong></div></div></button>';
-    }).join("") : '<div class="empty-library"><strong>'+ (filter?'没有匹配的 Session':'当前视图暂无 Session') +'</strong>'+ (filter?'换一个标题试试。':'拖入一段视频，就会从这里开始。') +'</div>';
+    }).join("") : '<div class="empty-library"><strong>'+ (filter?'没有匹配的 Session':'当前视图暂无 Session') +'</strong>'+ (filter?'换一个标题试试。':'拖入一段视频，就会从这里开始。') +'</div>');
+  }
+  function setSidebar(open){
+    $("librarySidebar").hidden = !open;
+    document.querySelector(".app-shell").classList.toggle("sidebar-closed", !open);
+    $("sidebarToggle").setAttribute("aria-expanded", String(open));
   }
   function setView(id){
+    state.queryResult = null;
+    $("queryInput").value = "";
+    $("queryButton").disabled = false;
+    $("queryButton").textContent = "↑";
+    setSidebar(!id && !window.matchMedia("(max-width: 720px)").matches);
     state.selectedId = id;
     $("libraryView").hidden = !!id;
     $("detailView").hidden = !id;
-    $("breadcrumbRoot").textContent = "媒体资料库";
-    $("breadcrumbCurrent").textContent = id && state.session ? state.session.title : "";
+
+    $("breadcrumbCurrent").textContent = id ? "" : "媒体资料库";
     renderSidebar();
     if(id) window.history.replaceState(null,"","#session="+encodeURIComponent(id));
     else window.history.replaceState(null,"",location.pathname);
   }
   async function openSession(id){
-    state.selectedId = id;
     state.playingChunkId = null;
-    state.queryResult = null;
     state.live = null;
     setView(id);
     await loadSession();
   }
   async function loadSession(){
-    if(!state.selectedId || state.refreshing) return;
-    state.refreshing = true;
     var id = state.selectedId;
+    if(!id || state.refreshing === id) return;
+    state.refreshing = id;
     try{
       var base = "/v1/sessions/"+encodeURIComponent(id);
       var items = await Promise.all([
@@ -147,7 +155,7 @@
       state.live = items[4];
       renderDetail();
     }catch(error){ toast(error.message,true); }
-    finally{ state.refreshing = false; }
+    finally{ if(state.refreshing === id) state.refreshing = false; }
   }
   function renderDetail(){
     var session = state.session; if(!session) return;
@@ -163,7 +171,7 @@
     $("appendLiveButton").disabled = session.status !== "open" || !!state.upload || liveActive;
     $("detailDrop").hidden = session.status !== "open" || liveActive;
     $("artifactCount").textContent = state.artifacts.length;
-    renderLive(); renderPlayer(); renderTimeline(); renderScenes(); renderJobs(); renderInspector(); renderQuery();
+    renderLive(); renderPlayer(); renderTimeline(); renderEvidence(); renderJobs(); renderInspector();
   }
   function renderLive(){
     var live=state.live, bar=$("liveSourceBar");
@@ -186,12 +194,14 @@
       $("playerContext").textContent = "";
       return;
     }
-    if(state.playingChunkId !== chunk.id || !$("sourceMedia")){
+    if(!$("sourceMedia") || $("sourceMedia").dataset.chunkId !== chunk.id){
       state.playingChunkId = chunk.id;
       var stage = $("playerStage");
       stage.replaceChildren();
       var media = document.createElement(chunk.media_type==="image"?"img":"video");
       media.id = "sourceMedia";
+      media.dataset.chunkId = chunk.id;
+      $("playerTime").textContent = stamp(chunk.start_ms)+" / "+stamp(state.session.media_committed_until_ms);
       media.src = chunk.media_url;
       if(chunk.media_type==="video"){
         media.controls = true; media.preload = "metadata";
@@ -210,9 +220,10 @@
     $("playerChunk").textContent = chunk.original_name;
     if(chunk.media_type==="image") $("playerTime").textContent = stamp(chunk.start_ms)+" / "+stamp(state.session.media_committed_until_ms);
   }
-  function jumpTo(ms, autoplay){
-    var chunk = state.chunks.find(function(item){return item.start_ms <= ms && ms < item.end_ms;}) ||
-      state.chunks[state.chunks.length-1];
+  function jumpTo(ms, autoplay, chunkId){
+    var chunk = state.chunks.find(function(item){
+      return chunkId ? item.id === chunkId : item.start_ms <= ms && ms < item.end_ms;
+    });
     if(!chunk) return;
     if(state.playingChunkId !== chunk.id) { state.playingChunkId = chunk.id; renderPlayer(); }
     var media = $("sourceMedia");
@@ -224,7 +235,7 @@
     }
     $("playerTime").textContent = stamp(ms)+" / "+stamp(state.session.media_committed_until_ms);
     updatePlayhead(ms);
-    $("playerStage").scrollIntoView({behavior:"smooth",block:"nearest"});
+    $("playerStage").scrollIntoView({block:"nearest"});
   }
   function updatePlayhead(ms){
     var line = $("timelinePlayhead");
@@ -245,44 +256,88 @@
         ruler.appendChild(tick);
       }
     }
-    var track = $("timelineTrack"); track.replaceChildren();
-    if(!total) return;
-    state.jobs.forEach(function(job){
-      var segment = document.createElement("button");
-      segment.type = "button";
-      segment.className = "timeline-segment "+job.state;
-      segment.style.left = job.start_ms/total*100+"%";
-      segment.style.width = Math.max(.15,(job.end_ms-job.start_ms)/total*100)+"%";
-      segment.title = stamp(job.start_ms)+"–"+stamp(job.end_ms)+" · "+job.state;
-      segment.setAttribute("aria-label",segment.title);
-      segment.addEventListener("click",function(){jumpTo(job.start_ms);});
-      track.appendChild(segment);
-    });
-    state.chunks.slice(1).forEach(function(chunk){
-      var edge=document.createElement("span"); edge.className="timeline-chunk";
-      edge.style.left=chunk.start_ms/total*100+"%"; track.appendChild(edge);
-    });
-    var line=document.createElement("span"); line.id="timelinePlayhead"; line.className="timeline-playhead";
-    track.appendChild(line);
+    const segments = total ? state.jobs.map(job => {
+      const label = stamp(job.start_ms) + "–" + stamp(job.end_ms) + " · " + job.state;
+      return '<button type="button" class="timeline-segment '+esc(job.state)+'" data-ms="'+Number(job.start_ms)+
+        '" title="'+esc(label)+'" aria-label="'+esc(label)+'" style="left:'+100*job.start_ms/total+
+        '%;width:'+100*(job.end_ms-job.start_ms)/total+'%"></button>';
+    }) : [];
+    const edges = total ? state.chunks.slice(1).map(chunk =>
+      '<span class="timeline-chunk" style="left:'+100*chunk.start_ms/total+'%"></span>') : [];
+    updateMarkup($("timelineTrack"), total ? segments.join("") + edges.join("") +
+      '<span id="timelinePlayhead" class="timeline-playhead"></span>' : "");
     var current=state.chunks.find(function(c){return c.id===state.playingChunkId;});
     var media=$("sourceMedia");
     updatePlayhead(current ? current.start_ms+(media&&media.tagName==="VIDEO"?media.currentTime*1000:0):0);
   }
-  function renderScenes(){
-    var node=$("sceneList");
-    if(!state.artifacts.length){
-      var blocked=state.jobs.some(function(j){return j.state==="blocked";});
-      node.innerHTML='<div class="scene-empty"><strong>'+ (blocked?'分析等待模型配置':state.jobs.length?'正在生成结构化内容':'上传视频后，场景会出现在这里') +'</strong>'+ (blocked?'配置分析服务后重试任务。':state.jobs.length?'完成的时间窗口会持续出现在这里。':'保留原片的同时建立可检索的时间证据。') +'</div>';
-      return;
-    }
-    node.innerHTML=state.artifacts.map(function(artifact){
-      var payload=artifact.payload||{}, tags=[];
-      ["people","objects","actions","on_screen_text"].forEach(function(key){
-        (Array.isArray(payload[key])?payload[key]:[]).forEach(function(item){if(tags.length<4 && typeof item==="string") tags.push(item);});
-      });
-      var summary=payload.summary||artifact.text||"无描述";
-      return '<button type="button" class="scene-card" data-ms="'+Number(artifact.start_ms)+'"><img loading="lazy" alt="" src="/v1/chunks/'+encodeURIComponent(artifact.chunk_id)+'/thumbnail?at_ms='+Number(artifact.start_ms)+'"><span class="scene-copy"><span class="scene-time">'+stamp(artifact.start_ms)+' – '+stamp(artifact.end_ms)+'</span><span class="scene-summary">'+esc(summary)+'</span><span class="scene-tags">'+tags.map(function(tag){return '<span>'+esc(tag)+'</span>';}).join("")+'</span></span></button>';
-    }).join("");
+  // Polling should not replace a focused card or reset the user's scroll position.
+  const previousMarkup = new WeakMap();
+  function updateMarkup(node, html){
+    if(previousMarkup.get(node) === html) return;
+    node.innerHTML = html;
+    previousMarkup.set(node, html);
+  }
+
+  function evidenceRecords(){
+    const records = state.artifacts.map(item => ({...item, cited: false}));
+    const byId = new Map(records.map(record => [record.id, record]));
+    const citations = (state.queryResult?.evidence || []).map(evidence => {
+      const existing = byId.get(evidence.artifact_id);
+      if(existing && existing.chunk_id === evidence.chunk_id &&
+         existing.start_ms === evidence.start_ms && existing.end_ms === evidence.end_ms){
+        existing.cited = true;
+        return existing;
+      }
+      const record = {...evidence, kind: "reference", cited: true};
+      records.push(record);
+      return record;
+    });
+    records.sort((left, right) => left.start_ms - right.start_ms || left.end_ms - right.end_ms);
+    return {records, citations};
+  }
+
+  function recordLabel(record){
+    if(record.kind === "annotation") return "人工标注";
+    return record.kind === "scene" ? "场景" : "参考片段";
+  }
+  function recordCard(record){
+    const payload = record.payload || {};
+    const tags = ["people", "objects", "actions", "on_screen_text"]
+      .flatMap(key => Array.isArray(payload[key]) ? payload[key] : []).slice(0, 4);
+    const title = payload.summary || record.text || '查看原片';
+    const range = stamp(record.start_ms) + "–" + stamp(record.end_ms);
+    const chunk = encodeURIComponent(record.chunk_id);
+    return '<button type="button" class="scene-card'+(record.cited ? ' cited' : '')+
+      '" data-ms="'+Number(record.start_ms)+'" data-chunk="'+esc(record.chunk_id)+'">'+
+      '<img loading="lazy" alt="" src="/v1/chunks/'+chunk+'/thumbnail?at_ms='+Number(record.start_ms)+'">'+
+      '<span class="scene-copy"><span class="scene-time">'+recordLabel(record)+(record.cited ? ' · 引用' : '')+' · '+range+'</span>'+
+      '<span class="scene-summary">'+esc(title)+'</span>'+
+      (tags.length ? '<span class="scene-tags">'+esc(tags.join(" · "))+'</span>' : '')+'</span></button>';
+  }
+  function renderEvidence(){
+    const {records, citations} = evidenceRecords();
+    const total = state.session?.media_committed_until_ms || 0;
+    const ranges = total ? records.map(record => {
+      const label = recordLabel(record) + " " + stamp(record.start_ms) + "–" + stamp(record.end_ms);
+      return '<button type="button" class="evidence-range'+(record.cited ? ' cited' : '')+
+        '" data-chunk="'+esc(record.chunk_id)+'" data-ms="'+Number(record.start_ms)+
+        '" title="'+label+'" aria-label="'+label+'" style="left:'+100*record.start_ms/total+
+        '%;width:'+100*(record.end_ms-record.start_ms)/total+'%"></button>';
+    }) : [];
+    updateMarkup($("evidenceTrack"), ranges.join(""));
+    const blocked = state.jobs.some(job => job.state === "blocked");
+    const processing = state.jobs.some(job => ["queued", "processing"].includes(job.state));
+    const empty = blocked ? "分析等待模型配置，可先添加人工标注。" :
+      processing ? "正在分析，完成的场景将在这里显示。" : total ? "暂无场景或标注。" : "上传后可在这里查看场景与标注。";
+    updateMarkup($("sceneList"), records.length ? records.map(recordCard).join("") :
+      '<div class="scene-empty">'+empty+'</div>');
+
+    const result = state.queryResult;
+    $("chatEmpty").hidden = !!result;
+    const reply = result ? '<div class="query-question">'+esc(result.question)+'</div>'+
+      '<div class="query-answer">'+esc(result.answer || result.error || "正在读取时间证据…")+'</div>'+
+      '<div class="query-evidence">'+citations.map(recordCard).join("")+'</div>' : "";
+    updateMarkup($("queryResult"), reply);
   }
   function renderJobs(){
     var names={queued:"排队中",processing:"分析中",done:"已完成",failed:"失败",blocked:"待配置"};
@@ -296,7 +351,7 @@
     var active=state.jobs.filter(function(j){return j.state==="queued"||j.state==="processing";}).length;
     var failed=state.jobs.filter(function(j){return j.state==="failed"||j.state==="blocked";}).length;
     var percent=total?Math.round(session.searchable_until_ms/total*100):0;
-    $("inspectorState").textContent=total && !active && !failed?"已完成":session.status==="sealed"?"已封存":"进行中";
+    $("inspectorState").textContent = active ? "分析中" : failed ? "待处理" : total ? "已完成" : "待上传";
     $("mediaWatermark").textContent=stamp(total);
     $("searchWatermark").textContent=stamp(session.searchable_until_ms);
     $("indexProgressFill").style.width=percent+"%";
@@ -304,14 +359,6 @@
     $("jobStats").innerHTML='<span><strong>'+done+'</strong>完成</span><span><strong>'+active+'</strong>进行中</span><span><strong>'+failed+'</strong>待处理</span>';
     $("retryButton").hidden=!failed || !state.health || !state.health.model_configured;
     $("sourceDetails").innerHTML='<div class="source-row"><span>分析模型</span><strong>'+esc(modelLabel())+'</strong></div><div class="source-row"><span>媒体片段</span><strong>'+state.chunks.length+'</strong></div><div class="source-row"><span>结构化记录</span><strong>'+state.artifacts.length+'</strong></div><div class="source-row"><span>Session ID</span><strong title="'+esc(session.id)+'">'+esc(session.id.slice(0,12))+'…</strong></div>';
-  }
-  function renderQuery(){
-    var node=$("queryResult"), result=state.queryResult;
-    if(!result){node.replaceChildren();return;}
-    if(result.error){node.textContent=result.error;return;}
-    node.innerHTML='<div class="query-answer">'+esc(result.answer)+'</div><div class="query-evidence">'+(result.evidence||[]).map(function(e){
-      return '<button type="button" data-ms="'+Number(e.start_ms)+'">'+stamp(e.start_ms)+' – '+stamp(e.end_ms)+' ↗</button>';
-    }).join("")+'</div>';
   }
   function showUpload(progress,label){
     $("uploadProgress").hidden=false;
@@ -433,21 +480,29 @@
     state.tab=tab;
     $("sceneList").hidden=tab!=="scenes";$("jobList").hidden=tab!=="jobs";
     $("sceneTab").classList.toggle("selected",tab==="scenes");$("jobsTab").classList.toggle("selected",tab==="jobs");
-    $("sceneTab").setAttribute("aria-selected",tab==="scenes"?"true":"false");
-    $("jobsTab").setAttribute("aria-selected",tab==="jobs"?"true":"false");
+    $("sceneTab").setAttribute("aria-pressed",tab==="scenes"?"true":"false");
+    $("jobsTab").setAttribute("aria-pressed",tab==="jobs"?"true":"false");
   }
   async function runQuery(event){
     event.preventDefault();
     if(!state.selectedId || !state.chunks.length){toast("请先上传视频",true);return;}
     var question=$("queryInput").value.trim();if(!question)return;
-    $("queryButton").disabled=true;$("queryButton").textContent="查询中…";
-    state.queryResult={error:"正在读取时间证据…"};renderQuery();
+    const sid = state.selectedId;
+    const pending = {question};
+    state.queryResult = pending;
+    $("queryButton").disabled = true;
+    $("queryButton").textContent = "…";
+    renderEvidence();
+    let result;
     try{
-      state.queryResult=await api("/v1/query",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({session_id:state.selectedId,question:question})});
-    }catch(error){state.queryResult={error:error.message};}
-    finally{
-      $("queryButton").disabled=false;$("queryButton").innerHTML="查询内容 <span>↗</span>";renderQuery();
-    }
+      result = await api("/v1/query", {method:"POST", headers:{"Content-Type":"application/json"},
+        body:JSON.stringify({session_id:sid, question})});
+    }catch(error){ result = {question, error:error.message}; }
+    if(state.selectedId !== sid || state.queryResult !== pending) return;
+    state.queryResult = result;
+    $("queryButton").disabled = false;
+    $("queryButton").textContent = "↑";
+    renderEvidence();
   }
   async function switchWorkspace(id){
     if(!state.workspaces.some(function(item){return item.id===id;})) return;
@@ -534,8 +589,13 @@
     $("sidebarSessions").addEventListener("click",function(e){var card=e.target.closest("[data-id]");if(card)openSession(card.dataset.id);});
     $("sessionGrid").addEventListener("click",function(e){var card=e.target.closest("[data-id]");if(card)openSession(card.dataset.id);});
     $("librarySearch").addEventListener("input",renderLibrary);
-    $("sceneList").addEventListener("click",function(e){var card=e.target.closest("[data-ms]");if(card)jumpTo(Number(card.dataset.ms));});
-    $("queryResult").addEventListener("click",function(e){var card=e.target.closest("[data-ms]");if(card)jumpTo(Number(card.dataset.ms));});
+    for(const id of ["sceneList", "queryResult", "evidenceTrack", "timelineTrack"]){
+      $(id).addEventListener("click", function(event){
+        const button = event.target.closest("button[data-ms]");
+        if(button) jumpTo(Number(button.dataset.ms), false, button.dataset.chunk);
+      });
+    }
+    $("sidebarToggle").addEventListener("click", () => setSidebar($("librarySidebar").hidden));
     $("sceneTab").addEventListener("click",function(){setTab("scenes");});
     $("jobsTab").addEventListener("click",function(){setTab("jobs");});
     $("retryButton").addEventListener("click",retry);
