@@ -1,28 +1,23 @@
-<h1 align="center"><img src="docs/assets/clothodb-lockup.svg" width="380" alt="ClothoDB"></h1>
+<h1 align="left"><img src="docs/assets/clothodb-lockup.svg" width="380" alt="ClothoDB"></h1>
 
-<p align="center"><strong>A video database you can search while the footage is still coming in.</strong></p>
-<p align="center"><strong>English</strong> · <a href="README.zh-CN.md">简体中文</a> · <a href="https://streamingtelligence.com/products/clothodb">Product page</a> · <a href="https://github.com/StreamingTelligence/ClothoDB/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/StreamingTelligence/ClothoDB/actions/workflows/ci.yml/badge.svg" align="middle"></a></p>
+<p><strong>A video database you can search while the footage is still coming in.</strong></p>
+<p><strong>English</strong> · <a href="README.zh-CN.md">简体中文</a> · <a href="https://streamingtelligence.com/products/clothodb">Product page</a> · <a href="https://github.com/StreamingTelligence/ClothoDB/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/StreamingTelligence/ClothoDB/actions/workflows/ci.yml/badge.svg" align="middle"></a></p>
 
-<p align="center"><img src="docs/assets/clotho-cover.jpg" width="900" alt="Clotho spins a blue thread that becomes a strip of film."></p>
+<p><img src="docs/assets/clotho-cover.jpg" width="900" alt="Clotho spins a blue thread that becomes a strip of film."></p>
 
-Start a **Session** with a recording. Append another clip or connect a live feed, and each segment gets a time range on the same timeline. Search a note or ask about a scene, then jump from the result to the original footage.
+The name comes from [Clotho](https://www.getty.edu/cona/CONAIconographyRecord.aspx?iconid=901002186), who spins the thread of life in Greek mythology. In ClothoDB the thread is the Session timeline.
 
-[Demo](#demo) · [Quick start](#run-locally) · [Five-second example](#try-a-five-second-session) · [Developer guides](#developer-guide)
+<p>
+  <a href="https://streamingtelligence.com"><img alt="Website" src="https://img.shields.io/badge/Website-streamingtelligence.com-111111?style=flat-square&amp;logo=googlechrome&amp;logoColor=white"></a>
+  <a href="https://discord.gg/MpjcJE54dc"><img alt="Discord" src="https://img.shields.io/badge/Discord-Community-5865F2?style=flat-square&amp;logo=discord&amp;logoColor=white"></a>
+  <a href="https://x.com/StreamingTLab"><img alt="X" src="https://img.shields.io/badge/X-%40StreamingTLab-000000?style=flat-square&amp;logo=x&amp;logoColor=white"></a>
+</p>
 
 ## Demo
 
 [![Play the ClothoDB product film on the website](https://streamingtelligence.com/assets/videos/clothodb/v1/poster.jpg)](https://streamingtelligence.com/products/clothodb#clothodb-demo)
 
 [▶ Watch the film · 1:51](https://streamingtelligence.com/products/clothodb#clothodb-demo) — Follow a downhill rider’s helmet camera, then see how a highlight on the timeline leads back to the landing.
-
-## What you can do
-
-| Task | In ClothoDB |
-| --- | --- |
-| Record a live feed | Connect RTSP, RTMP, HLS or HTTP. FFmpeg writes roughly ten seconds at a time, so you can review earlier clips while capture continues. |
-| Find a moment across recordings | Search scene descriptions and timestamped human notes across the library, or narrow the search to a Workspace or Session. Notes are searchable as soon as you save them. |
-| Check a visual answer | Ask about one Session. Select a cited interval in the answer or on the timeline to play the same source clip. |
-| Work from an AI editor | Use MCP to read the timeline, retrieve media links, append a local file or control live capture over stdio or local Streamable HTTP. |
 
 ## Run locally
 
@@ -38,25 +33,49 @@ python3 -m venv .venv
 
 Open the [local workspace](http://127.0.0.1:8765/). Drop a video into the library to start a Session, then drop a second one into its detail view to extend it. The same server provides [interactive API docs](http://127.0.0.1:8765/docs).
 
-### Try a five-second Session
+## Try a five-second Session
 
-Keep the server running. From the repository root, open a second terminal and run the [example](examples/first_session.py). It generates its own footage.
+Append two clips to one **Session**: two seconds of test footage, then three seconds of color bars. Add the note `Signal check: SMPTE color bars appear.` to the second clip and search for `SMPTE`.
+
+**The match spans 00:02–00:05. Open it and `bars.mp4` plays from its first frame.** The search result gives you the time in the whole recording and the source file for that interval.
+
+Leave the server running. In a second terminal at the repository root, run the [five-second example](examples/first_session.py). It generates both clips, appends them to a new Session, adds the note and runs the search. No model key is needed.
 
 ```sh
 .venv/bin/python examples/first_session.py
 ```
 
-The script appends two seconds of test footage followed by three seconds of color bars, adds a note to the second clip, and searches for `SMPTE`. **The match is 00:02–00:05 on the Session timeline.** Open the printed Session link and select the note to play `bars.mp4` from its first frame.
+Look for these three lines in the output:
+
+```text
+test-pattern.mp4: [0, 2000) ms
+bars.mp4: [2000, 5000) ms
+Found: Signal check: SMPTE color bars appear. [2000, 5000) ms
+```
+
+Open the Session link printed by the script and select the SMPTE note under the timeline. The player selects the color bars and the Session clock reads 00:02 / 00:05.
 
 ![Workspace showing the original color bars, both timeline segments and the note at 00:02–00:05](docs/assets/session-workspace.png)
 
-## How a Session works
+## Work with recordings
 
-- **Append and seal.** A Workspace groups related Sessions. Each Session stays open for new clips until you seal it. Stop live capture before appending a file or sealing the Session. Reconnect the live source after a server restart.
-- **Store and index.** SQLite holds metadata and notes. Media files stay on the host. `media_committed_until_ms` marks the end of saved footage. `searchable_until_ms` marks how far indexing has advanced continuously from the start.
-- **Analyze with a model.** For automatic scene descriptions and visual questions, open model settings in the workspace toolbar and choose Kairos v2 or an image-capable Qwen model. By default, the worker sends one frame per second in windows of up to 30 seconds per clip. Jobs waiting for a key show `blocked` and can be retried after configuration.
+### Review a live feed while it records
 
-The name comes from [Clotho](https://www.getty.edu/cona/CONAIconographyRecord.aspx?iconid=901002186), who spins the thread of life in Greek mythology. In ClothoDB the thread is the Session timeline.
+Connect an RTSP, RTMP, HLS or HTTP video source to an open Session. FFmpeg commits roughly ten seconds at a time. Once a segment is saved, select it on the timeline to replay it while the next segment records. Stop capture to append a file from another camera, then seal the Session when all footage is in. Reconnect the live source after a server restart.
+
+The Session shows separate progress for saved media and indexed scenes. You can play a new clip while its scene description is still processing. Human notes are searchable as soon as you save them. Search one Session, a Workspace or the whole library.
+
+### Check the time range in a visual answer
+
+Configure Kairos v2 or an image-capable Qwen model in the workspace toolbar. Ask a question about the current Session, such as “When did the rider land?” The model receives sampled frames. The evidence card beside the answer and its marker on the timeline open the same source clip, where you can check the exact landing time.
+
+When search finds a match, the evidence identifies a candidate interval. Otherwise it identifies the clips that supplied the sampled frames. If a missing key left an analysis job `blocked`, add the key and retry the job from the Session page. [Model settings and evidence fields](docs/http.md)
+
+### Retrieve the source clip from an editor
+
+An MCP editor can connect over stdio or local Streamable HTTP and call `get_timeline` for a time range. In the five-second example, request `[2000, 5000)` milliseconds to find the color bars, then fetch the source file from the returned `download_url`. The same editor can append local files or start and stop a live capture. [MCP tools and setup](docs/mcp.md)
+
+Start a **Session** with a recording. Append another clip or connect a live feed, and each segment gets a time range on the same timeline. Search a note or ask about a scene, then jump from the result to the original footage.
 
 ## Developer guide
 
