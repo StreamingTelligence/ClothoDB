@@ -1,4 +1,4 @@
-<h1 align="center"><img src="docs/assets/clothodb-logo.png" width="56" height="56" align="middle" alt=""> ClothoDB</h1>
+<h1 align="center"><img src="docs/assets/clothodb-lockup.svg" width="380" alt="ClothoDB"></h1>
 
 <p align="center"><strong>一个可以边录、边查，随时回看原片的视频数据库。</strong></p>
 <p align="center"><a href="README.md">English</a> · <strong>简体中文</strong> · <a href="https://streamingtelligence.com/zh/products/clothodb">产品主页</a> · <a href="https://github.com/StreamingTelligence/ClothoDB/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/StreamingTelligence/ClothoDB/actions/workflows/ci.yml/badge.svg" align="middle"></a></p>

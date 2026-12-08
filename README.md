@@ -1,4 +1,4 @@
-<h1 align="center"><img src="docs/assets/clothodb-logo.png" width="56" height="56" align="middle" alt=""> ClothoDB</h1>
+<h1 align="center"><img src="docs/assets/clothodb-lockup.svg" width="380" alt="ClothoDB"></h1>
 
 <p align="center"><strong>A video database you can search while the footage is still coming in.</strong></p>
 <p align="center"><strong>English</strong> · <a href="README.zh-CN.md">简体中文</a> · <a href="https://streamingtelligence.com/products/clothodb">Product page</a> · <a href="https://github.com/StreamingTelligence/ClothoDB/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/StreamingTelligence/ClothoDB/actions/workflows/ci.yml/badge.svg" align="middle"></a></p>
